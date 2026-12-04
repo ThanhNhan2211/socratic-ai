@@ -420,6 +420,8 @@ LOCAL_GEMINI_SVG = """
 # ===== KHỞI TẠO SESSION STATE =====
 if "active_model" not in st.session_state:
     st.session_state.active_model = MODEL_FALLBACK_LIST[0]
+if "is_teacher_logged_in" not in st.session_state:
+    st.session_state.is_teacher_logged_in = False
 
 # ===== THANH BÊN (SIDEBAR) =====
 with st.sidebar:
@@ -475,43 +477,74 @@ with st.sidebar:
 
     # GÓC GIẢNG VIÊN (MINI DASHBOARD CÓ MẬT KHẨU & XUẤT MINH CHỨNG ẨN DANH BM04)
     with st.expander("🔐 Góc Giảng viên (Minh chứng BM04)"):
-        pwd = st.text_input("Mật khẩu giảng viên:", type="password", placeholder="Nhập mật khẩu...")
-        if pwd:
-            if pwd == ADMIN_PASSWORD:
-                log_rows = load_logs_rows()
-                total_turns = len(log_rows)
-                unique_sv = len({str(r.get("MSSV", "")).strip() for r in log_rows if str(r.get("MSSV", "")).strip()})
-                blocked_count = sum(1 for r in log_rows if str(r.get("Phân loại", "")).startswith("Cảnh báo"))
-
-                c_m1, c_m2 = st.columns(2)
-                c_m1.metric("Tổng lượt hỏi", total_turns)
-                c_m2.metric("Số SV tham gia", unique_sv)
-                st.metric("Lượt xin code / lách luật bị chặn", blocked_count)
-
-                if GSHEET_WEBHOOK_URL:
-                    st.info("☁️ Dữ liệu đồng thời đang được lưu vĩnh viễn về **Google Sheets** của Giảng viên.")
-
-                if log_rows:
-                    anon_rows = build_anonymized_bm04_rows(log_rows)
-                    recent_raw = log_rows[-6:]
-                    md_lines = ["| Họ tên | Phân loại |", "| :--- | :--- |"]
-                    for r in recent_raw:
-                        ten_sv = str(r.get("Họ tên", "")).strip().replace("|", "/") or "(Chưa nhập tên)"
-                        loai = str(r.get("Phân loại", "")).strip().replace("|", "/")
-                        md_lines.append(f"| {ten_sv} | {loai} |")
-                    st.markdown("\n".join(md_lines))
-
-                    st.download_button(
-                        label="📊 Tải CSV ẩn danh BM04",
-                        data=rows_to_csv_bytes(anon_rows),
-                        file_name=f"MinhChung_AnDanh_BM04_{datetime.datetime.now().strftime('%Y%m%d')}.csv",
-                        mime="text/csv",
-                        use_container_width=True
-                    )
+        if not st.session_state.is_teacher_logged_in:
+            pwd = st.text_input(
+                "Mật khẩu giảng viên:",
+                type="password",
+                placeholder="Nhập mật khẩu...",
+                key="teacher_pwd_input"
+            )
+            if pwd:
+                if pwd == ADMIN_PASSWORD:
+                    st.session_state.is_teacher_logged_in = True
+                    st.rerun()
                 else:
-                    st.info("Chưa có lượt tương tác nào được ghi nhận trong phiên máy chủ hiện tại.")
+                    st.error("Sai mật khẩu giảng viên.")
+        else:
+            st.success("🔓 Đang ở chế độ Giảng viên.")
+            log_rows = load_logs_rows()
+            total_turns = len(log_rows)
+            unique_sv = len({str(r.get("MSSV", "")).strip() for r in log_rows if str(r.get("MSSV", "")).strip()})
+            blocked_count = sum(1 for r in log_rows if str(r.get("Phân loại", "")).startswith("Cảnh báo"))
+
+            c_m1, c_m2 = st.columns(2)
+            c_m1.metric("Tổng lượt hỏi", total_turns)
+            c_m2.metric("Số SV tham gia", unique_sv)
+            st.metric("Lượt xin code / lách luật bị chặn", blocked_count)
+
+            if GSHEET_WEBHOOK_URL:
+                st.info("☁️ Dữ liệu đồng thời đang được lưu vĩnh viễn về **Google Sheets** của Giảng viên.")
+
+            if log_rows:
+                anon_rows = build_anonymized_bm04_rows(log_rows)
+                recent_raw = log_rows[-6:]
+                md_lines = ["| Họ tên | Phân loại |", "| :--- | :--- |"]
+                for r in recent_raw:
+                    ten_sv = str(r.get("Họ tên", "")).strip().replace("|", "/") or "(Chưa nhập tên)"
+                    loai = str(r.get("Phân loại", "")).strip().replace("|", "/")
+                    md_lines.append(f"| {ten_sv} | {loai} |")
+                st.markdown("\n".join(md_lines))
+
+                st.download_button(
+                    label="📊 Tải CSV ẩn danh BM04",
+                    data=rows_to_csv_bytes(anon_rows),
+                    file_name=f"MinhChung_AnDanh_BM04_{datetime.datetime.now().strftime('%Y%m%d')}.csv",
+                    mime="text/csv",
+                    use_container_width=True
+                )
             else:
-                st.error("Sai mật khẩu giảng viên.")
+                st.info("Chưa có lượt tương tác nào được ghi nhận trong phiên máy chủ hiện tại.")
+
+            if st.button("🚪 Đăng xuất chế độ GV", use_container_width=True):
+                st.session_state.is_teacher_logged_in = False
+                st.rerun()
+
+# ===== ẨN THANH CÔNG CỤ STREAMLIT KHI CHƯA ĐĂNG NHẬP GIẢNG VIÊN =====
+if not st.session_state.is_teacher_logged_in:
+    st.markdown("""
+    <style>
+        [data-testid="stToolbar"],
+        [data-testid="stToolbarActions"],
+        [data-testid="stAppDeployButton"],
+        .stAppDeployButton,
+        #MainMenu,
+        [data-testid="stDecoration"],
+        footer {
+            display: none !important;
+            visibility: hidden !important;
+        }
+    </style>
+    """, unsafe_allow_html=True)
 
 # ===== KHỞI TẠO LỊCH SỬ CHAT =====
 if "messages" not in st.session_state:
@@ -537,8 +570,8 @@ for message in st.session_state.messages:
         with st.chat_message("assistant", avatar="✨"):
             st.markdown(message["content"])
 
-# ===== CÁC NÚT KỊCH BẢN DEMO NHANH (HIỂN THỊ KHI CHƯA CÓ TIN NHẮN CỦA SV) =====
-if not any(m["role"] == "user" for m in st.session_state.messages):
+# ===== CÁC KỊCH BẢN DEMO NHANH (CHỈ HIỂN THỊ KHI GV ĐÃ ĐĂNG NHẬP VÀ CHƯA CÓ TIN NHẮN CỦA SV) =====
+if st.session_state.is_teacher_logged_in and not any(m["role"] == "user" for m in st.session_state.messages):
     st.markdown("**⚡ Chọn nhanh kịch bản minh họa (dành cho Demo Hội thảo):**")
     demo_cols = st.columns(3)
     for col, (demo_key, (btn_label, demo_text)) in zip(demo_cols, QUICK_DEMO_PROMPTS.items()):
